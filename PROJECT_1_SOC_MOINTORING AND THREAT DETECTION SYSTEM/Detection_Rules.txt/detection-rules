@@ -1,0 +1,30 @@
+RULE 1 — Windows Failed Logon Burst
+index=win_events source="WinEventLog:Security" EventCode=4625
+| eval target=mvindex(Account_Name,-1)
+| bin _time span=5m
+| stats count by _time, host, target
+| where count>=5
+
+RULE 2 — SSH Brute-Force Attempt Detection
+index=linux_logs "Failed password"
+| rex "Failed password for (invalid user )?(?<user>\S+) from (?<src_ip>\d+\.\d+\.\d+\.\d+)"
+| bin _time span=5m
+| stats count by _time, src_ip, user
+| where count>=5
+
+RULE 3 — Brute Force Followed by Successful Login
+index=linux_logs ("Failed password" OR "Accepted password")
+| rex "(?<outcome>Failed|Accepted) password for (invalid user )?(?<user>\S+) from (?<src_ip>\d+\.\d+\.\d+\.\d+)"
+| stats count(eval(outcome="Failed")) as failures count(eval(outcome="Accepted")) as successes by src_ip, user
+| where failures>=5 AND successes>=1
+
+RULE 4 — Account Creation or Group Modification (Windows)
+index=win_events source="WinEventLog:Security" (EventCode=4720 OR EventCode=4732)
+| table _time host EventCode Account_Name
+
+RULE 5 — Linux Privilege Changes
+index=linux_logs (useradd OR usermod OR "COMMAND=")
+| table _time host _raw
+
+RULE 6 — Encoded PowerShell Execution
+index=win_events source="WinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=1 "EncodedCommand"
